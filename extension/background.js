@@ -1610,6 +1610,16 @@ async function handleContentAction(id, action, data) {
         break;
       }
 
+      case 'content.dialogs': {
+        const dialogResult = await sendMessageWithRetry(data.tabId, { action: 'dialogs', data });
+        if (dialogResult && dialogResult.error) {
+          sendError(id, 'PAGE_ERROR', dialogResult.error);
+        } else {
+          sendResponse(id, action, dialogResult);
+        }
+        break;
+      }
+
       // Runs a script in the tab again and again until it returns something other than null
       // (or undefined), then answers that value. The script goes through the same consent
       // gate as content.execute_script, so a tab that needs approval is asked once and the
