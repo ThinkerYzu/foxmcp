@@ -467,9 +467,7 @@ if ($args -contains '--stdio') {
     [Console]::Error.WriteLine(('"{0}" "{1}" --stdio' -f $venvPython, $serverScript))
     exit 1
 }
-$env:FOXMCP_EXT_SCRIPTS = Join-Path $PSScriptRoot "predefined-scripts"
 [Console]::Error.WriteLine("Starting FoxMCP HTTP server with the supplied options...")
-[Console]::Error.WriteLine("Predefined scripts directory: " + $env:FOXMCP_EXT_SCRIPTS)
 & $venvPython $serverScript @args
 exit $LASTEXITCODE
 '@

@@ -336,8 +336,9 @@ async def exercise(client, url, source, work, transport, receipts):
 
 
 async def upload(client, url, source, cookie_store_id):
-    names = {tool.name for tool in await client.list_tools()}
-    assert {"content_load_file", "content_execute_script", "tabs_create"} <= names
+    tools = {tool.name: tool for tool in await client.list_tools()}
+    assert {"content_load_file", "content_execute_script", "tabs_create"} <= tools.keys()
+    assert "read-console.py" in tools["content_execute_predefined"].description
     for _ in range(120):
         status = text(await client.call_tool("tabs_list", {}))
         if "No extension connection" not in status:
@@ -358,6 +359,9 @@ async def upload(client, url, source, cookie_store_id):
             await asyncio.sleep(.1)
         else:
             raise AssertionError("Upload fixture did not load")
+        console = text(await client.call_tool("content_execute_predefined", {
+            "tab_id": tab_id, "script_name": "read-console.py"}))
+        assert "{'started': True, 'entries': []}" in console, console
         loaded = json.loads(text(await client.call_tool("content_load_file", {
             "tab_id": tab_id, "path": str(source), "mime_type": "application/x-foxmcp-release-test"})))
         assert loaded["name"] == source.name
@@ -442,7 +446,7 @@ async def smoke(packages, work):
     install = work / "installed"
     install.mkdir()
     env = dict(os.environ, FOXMCP_RELEASE_URL=url, FOXMCP_SOURCE_URL=url)
-    for key in ("PYTHONPATH", "FOXMCP_DISABLE_TOOLS", "FOXMCP_ENABLE_TOOLS"):
+    for key in ("PYTHONPATH", "FOXMCP_DISABLE_TOOLS", "FOXMCP_ENABLE_TOOLS", "FOXMCP_EXT_SCRIPTS"):
         env.pop(key, None)
     firefox = FirefoxTestManager(firefox_path=resolve_firefox_path(), test_port=31087)
     process = None
@@ -454,7 +458,6 @@ async def smoke(packages, work):
         assert result.returncode == 0, (work / "installer.log").read_text()
         python = install / "venv/bin/python"
         script = install / "server/server.py"
-        env["FOXMCP_EXT_SCRIPTS"] = str(install / "predefined-scripts")
         source = work / "release report.csv"
         source.write_bytes(b"quarter,revenue\nQ1,1200\nQ2,2300\n")
         def start_browser():
@@ -466,7 +469,7 @@ async def smoke(packages, work):
         with (work / "http-server.log").open("w") as log:
             process = await asyncio.create_subprocess_exec(
                 str(python), str(script), "--port", "31087", "--mcp-port", "31086",
-                cwd=install, env=env, stdout=log, stderr=log)
+                cwd=work, env=env, stdout=log, stderr=log)
             for _ in range(120):
                 assert process.returncode is None, "Packaged server exited during startup"
                 try:
@@ -487,7 +490,7 @@ async def smoke(packages, work):
             process = None
         transport = PythonStdioTransport(script_path=script, python_cmd=str(python),
                                         args=["--stdio", "--port", "31087"],
-                                        cwd=str(install), env={**env, "PYTHONPATH": ""},
+                                        cwd=str(work), env={**env, "PYTHONPATH": ""},
                                         log_file=work / "stdio-server.log")
         async with Client(transport) as client:
             start_browser()

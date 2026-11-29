@@ -470,9 +470,13 @@ Neither port authenticates local processes, which is deliberate — a process ru
 
 ### 3. Script Security
 
+Server startup defaults the script directory to examples shipped with the
+[installation](scripts.md#1-setup-script-directory). An explicit
+`FOXMCP_EXT_SCRIPTS` value overrides the default, including an empty value
+to disable scripts.
+
 Enforced in `mcp_tools.py` before a predefined script runs:
 
-- **Directory selection**: Source startup requires `FOXMCP_EXT_SCRIPTS`; the installed console command defaults to bundled examples when it is absent. An explicit value overrides the bundle, including an empty value to disable scripts.
 - **Name Filtering**: Script names must match `^[a-zA-Z0-9._-]+$` and may not contain `/`, `\`, or `..`
 - **Path Containment**: The resolved absolute path must stay inside the scripts directory
 - **File Access Check**: The file must be regular and readable for `.py`
@@ -670,12 +674,12 @@ python server/server.py --stdio --single-instance  # Local MCP, join/start brows
 ### 3. Environment Configuration
 
 ```bash
-# Select custom predefined scripts (required for direct source startup)
+# Select custom predefined scripts
 export FOXMCP_EXT_SCRIPTS="/path/to/scripts"
 ```
 
-The console wrapper defaults this variable to bundled examples only when it is
-absent. `FOXMCP_DISABLE_TOOLS` and `FOXMCP_ENABLE_TOOLS` select tools; see
+Server startup defaults this variable to shipped examples when it is unset.
+`FOXMCP_DISABLE_TOOLS` and `FOXMCP_ENABLE_TOOLS` select tools. See
 [configuration.md](configuration.md). Host and ports are set through the
 constructor or command-line flags above.
 

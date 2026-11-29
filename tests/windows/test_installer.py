@@ -33,6 +33,7 @@ async def test_clean_install_http_and_stdio(tmp_path):
     thread = threading.Thread(target=downloads.serve_forever, daemon=True)
     thread.start()
     env = os.environ.copy()
+    env.pop("FOXMCP_EXT_SCRIPTS", None)
     origin = f"http://127.0.0.1:{downloads.server_port}"
     env["FOXMCP_RELEASE_URL"] = origin + "/dist/packages"
     env["FOXMCP_SOURCE_URL"] = origin
@@ -52,23 +53,25 @@ async def test_clean_install_http_and_stdio(tmp_path):
     assert not (install / "server/server-package").exists()
     assert (install / "venv/Scripts/python.exe").is_file()
     assert (install / "predefined-scripts/set-file-input.py").is_file()
+    assert (install / "predefined-scripts/read-console.py").is_file()
     launcher = [shell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                 "-File", str(install / "start-foxmcp.ps1")]
     ws, http = free_port(), free_port()
     with (tmp_path / "http.log").open("w", encoding="utf-8") as log:
         server = subprocess.Popen(launcher + ["--port", str(ws), "--mcp-port", str(http)],
-                                  cwd=tmp_path, stdout=log, stderr=log)
+                                  cwd=tmp_path, env=env, stdout=log, stderr=log)
         try:
             deadline = asyncio.get_running_loop().time() + 40
             while True:
                 assert server.poll() is None, (tmp_path / "http.log").read_text()
                 try:
                     async with Client(f"http://localhost:{http}/mcp/", timeout=5) as client:
-                        names = {tool.name for tool in await client.list_tools()}
-                        assert names, "No tools advertised"
+                        tools = {tool.name: tool for tool in await client.list_tools()}
+                        assert tools, "No tools advertised"
                         if os.environ.get("FOXMCP_RELEASE_CHECKS", "1") != "0":
-                            assert len(names) == 46
-                        assert {"profiles_list", "content_execute_predefined"} <= names
+                            assert len(tools) == 46
+                        assert "profiles_list" in tools
+                        assert "read-console.py" in tools["content_execute_predefined"].description
                     break
                 except (RuntimeError, OSError):
                     if asyncio.get_running_loop().time() >= deadline:
@@ -81,12 +84,13 @@ async def test_clean_install_http_and_stdio(tmp_path):
     # Stdio clients launch Python directly, preserving the protocol streams.
     direct = StdioTransport(command=str(install / "venv/Scripts/python.exe"),
                             args=[str(install / "server/server.py"), "--stdio",
-                                  "--port", str(free_port())], cwd=str(tmp_path))
+                                  "--port", str(free_port())], cwd=str(tmp_path), env=env)
     async with Client(direct, timeout=30) as client:
-        names = {tool.name for tool in await client.list_tools()}
-        assert names, "No tools advertised"
+        tools = {tool.name: tool for tool in await client.list_tools()}
+        assert tools, "No tools advertised"
         if os.environ.get("FOXMCP_RELEASE_CHECKS", "1") != "0":
-            assert len(names) == 46, names
+            assert len(tools) == 46, tools
+        assert "read-console.py" in tools["content_execute_predefined"].description
         result = await client.call_tool("tabs_list", {"profile_id": 1})
         assert "profile is not connected" in result.content[0].text
     # The HTTP helper refuses an unsupported protocol relay immediately and

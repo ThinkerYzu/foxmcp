@@ -6,6 +6,7 @@ import asyncio
 import logging
 import os
 import sys
+from pathlib import Path
 
 try:
     from .browser_server import BrowserServer, EXTENSION_ORIGIN_PATTERN
@@ -230,6 +231,18 @@ async def main():
 def run() -> None:
     """Run the server with consistent exit codes for scripts and console entry points."""
     try:
+        if "FOXMCP_EXT_SCRIPTS" not in os.environ:
+            server_dir = Path(__file__).resolve().parent
+            candidates = (server_dir / "examples",)
+            if server_dir.name == "server":
+                candidates = (
+                    server_dir.parent / "predefined-ex",
+                    server_dir.parent / "predefined-scripts",
+                )
+            for directory in candidates:
+                if directory.is_dir():
+                    os.environ["FOXMCP_EXT_SCRIPTS"] = str(directory)
+                    break
         asyncio.run(main())
     except KeyboardInterrupt:
         logger.info("Server stopped by user")

@@ -338,12 +338,8 @@ fi
 # Activate virtual environment
 source venv/bin/activate
 
-# Set predefined scripts directory
-export FOXMCP_EXT_SCRIPTS="$(pwd)/predefined-scripts/"
-
 # Start the server
 echo "📡 Starting WebSocket (8765) and MCP (3000) servers..."
-echo "📁 Predefined scripts directory: $FOXMCP_EXT_SCRIPTS"
 python server/server.py
 
 # Deactivate when done
