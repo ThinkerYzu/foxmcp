@@ -46,6 +46,7 @@ flowchart TB
 
     firefox1["Firefox profile 1 extension"]
     firefox2["Firefox profile 2 extension"]
+    downloadReceiver["Caller-run download notice receiver"]
 
     stdioClient <-->|"stdin / stdout"| frontend
     remote <-->|"/proxy WebSocket :8765"| hub
@@ -56,6 +57,8 @@ flowchart TB
     firefox2 <-->|"HTTP binary transfers (loopback)"| files
     firefox1 <-->|"HTTP binary transfers (loopback)"| directFiles
     firefox2 <-->|"HTTP binary transfers (loopback)"| directFiles
+    firefox1 -->|"HTTP JSON download notice (loopback)"| downloadReceiver
+    firefox2 -->|"HTTP JSON download notice (loopback)"| downloadReceiver
 ```
 
 Each Python component label names an actual class or attribute. The outer boxes
@@ -64,6 +67,12 @@ label process boundaries. Registry arrows represent calls through
 `profiles` dictionary itself does not execute requests. Each frontend owns its
 own `FileTransferServer`; only the frontend issuing a tool call grants its
 transfer URL. Binary HTTP data bypasses the browser owner's proxy.
+
+A caller can run a loopback HTTP receiver and register a watch through its
+normal MCP transport. The selected Firefox profile extension owns the watch
+and sends a single JSON outcome directly to the receiver. The caller owns the
+receiver. Firefox clears registered watches when its server socket disconnects.
+See [download notices](api-reference.md#download-notices).
 
 | Diagram symbol | Source definition | Reference in code |
 |---|---|---|
@@ -75,6 +84,7 @@ transfer URL. Binary HTTP data bypasses the browser owner's proxy.
 | `BrowserServer.profiles` | [browser_server.py](../server/browser_server.py) | Maps profile IDs to `BrowserProfile` instances |
 | `BrowserProfile` | [browser_profile.py](../server/browser_profile.py) | One socket and its pending replies |
 | `FileTransferServer` | [file_transfer.py](../server/file_transfer.py) | `MCPFrontend.file_transfers`; `grant` for downloads, `reserve_upload` for staged uploads |
+| Download notice receiver | Caller-owned HTTP endpoint | [background.js](../extension/background.js) owns `downloadWatches` and sends notices through `sendDownloadNotice` |
 
 
 The browser owner's `/discovery` HTTP route shares port 8765 with `/proxy` and
@@ -470,9 +480,13 @@ Neither port authenticates local processes, which is deliberate — a process ru
 
 ### 3. Script Security
 
+Server startup defaults the script directory to examples shipped with the
+[installation](scripts.md#1-setup-script-directory). An explicit
+`FOXMCP_EXT_SCRIPTS` value overrides the default, including an empty value
+to disable scripts.
+
 Enforced in `mcp_tools.py` before a predefined script runs:
 
-- **Directory selection**: Source startup requires `FOXMCP_EXT_SCRIPTS`; the installed console command defaults to bundled examples when it is absent. An explicit value overrides the bundle, including an empty value to disable scripts.
 - **Name Filtering**: Script names must match `^[a-zA-Z0-9._-]+$` and may not contain `/`, `\`, or `..`
 - **Path Containment**: The resolved absolute path must stay inside the scripts directory
 - **File Access Check**: The file must be regular and readable for `.py`
@@ -670,12 +684,12 @@ python server/server.py --stdio --single-instance  # Local MCP, join/start brows
 ### 3. Environment Configuration
 
 ```bash
-# Select custom predefined scripts (required for direct source startup)
+# Select custom predefined scripts
 export FOXMCP_EXT_SCRIPTS="/path/to/scripts"
 ```
 
-The console wrapper defaults this variable to bundled examples only when it is
-absent. `FOXMCP_DISABLE_TOOLS` and `FOXMCP_ENABLE_TOOLS` select tools; see
+Server startup defaults this variable to shipped examples when it is unset.
+`FOXMCP_DISABLE_TOOLS` and `FOXMCP_ENABLE_TOOLS` select tools. See
 [configuration.md](configuration.md). Host and ports are set through the
 constructor or command-line flags above.
 

@@ -595,11 +595,10 @@ working. Check the startup log and both ports; an HTTP response on the occupied
 port may come from the other service.
 
 Stop the FoxMCP process you just started, choose unused ports, and start it
-manually. For a release installation, preserve the example-script directory:
+manually. The server still discovers the installed examples:
 
 ```bash
 # From the installation directory, instead of ./start-foxmcp.sh
-export FOXMCP_EXT_SCRIPTS="$PWD/predefined-scripts"
 venv/bin/python server/server.py --port 9000 --mcp-port 4000
 ```
 

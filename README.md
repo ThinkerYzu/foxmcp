@@ -207,10 +207,11 @@ The installer creates `venv/`, installs Python dependencies, creates
 
 Use `start-foxmcp.ps1` for a manually started HTTP server. For MCP stdio,
 configure the client to launch the installed `venv\Scripts\python.exe` with
-`server\server.py --stdio` as arguments, using absolute paths. Set
-`FOXMCP_EXT_SCRIPTS` to the installed `predefined-scripts` directory in the
-client environment to enable the examples. The PowerShell helper reports the
-direct Python command if invoked with `--stdio`.
+`server\server.py --stdio` as arguments, using absolute paths. The server
+finds the installed examples automatically. The PowerShell helper reports
+the direct Python command if invoked with `--stdio`.
+For the v1.7.0 archives linked above, set `FOXMCP_EXT_SCRIPTS` in the client
+environment to the installed `predefined-scripts` directory.
 
 Start the installed server manually with `./start-foxmcp.sh` on Linux/macOS
 or `.\start-foxmcp.ps1` in PowerShell, then use the HTTP setup below.
@@ -340,9 +341,10 @@ subsequent disabling is respected. Update both extension and server together.
 ## Predefined scripts
 
 External executable scripts can generate JavaScript for FoxMCP to run in a tab.
-The release installer configures the examples in `predefined-scripts/`; the
-packaged `foxmcp` command uses its bundled examples by default. Both include
-DOM summaries, YouTube controls, calendar extraction, and a file-input helper.
+The server finds the examples installed by the GitHub installer, bundled with
+the Python package, or shipped in the source checkout. They include console
+capture, DOM summaries, YouTube controls, calendar extraction and a file-input
+helper.
 Ask your assistant which predefined scripts are available.
 
 For your own scripts, set `FOXMCP_EXT_SCRIPTS` to their directory **before starting

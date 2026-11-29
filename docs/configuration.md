@@ -545,15 +545,10 @@ export FOXMCP_EXT_SCRIPTS="/path/to/your/scripts"
 
 ### Optional Configuration
 
-The server reads three environment variables. `FOXMCP_EXT_SCRIPTS` points at the
-directory holding predefined scripts. The installed `foxmcp` console command
-defaults to bundled examples when this variable is absent. An explicit value
-replaces that default; an empty value disables scripts. Direct source/archive
-startup still requires an explicit directory:
-
-```bash
-export FOXMCP_EXT_SCRIPTS=/path/to/predefined/
-```
+With `FOXMCP_EXT_SCRIPTS` unset, the server finds
+[shipped examples](scripts.md#1-setup-script-directory) relative to its
+installation. Set an explicit directory to replace the examples, or set an
+empty value to disable scripts. The same defaults apply to HTTP and stdio.
 
 `FOXMCP_DISABLE_TOOLS` names tool groups to leave unregistered, and
 `FOXMCP_ENABLE_TOOLS` names individual tools to register anyway — see

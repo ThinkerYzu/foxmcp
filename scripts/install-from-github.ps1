@@ -214,7 +214,8 @@ function Download-Release {
             "gcal-monthly-events-js.sh",
             "dom-summarize.sh",
             "youtube-play-pause.sh",
-            "set-file-input.py"
+            "set-file-input.py",
+            "read-console.py"
         )
 
         foreach ($scriptName in $scripts) {
@@ -466,9 +467,7 @@ if ($args -contains '--stdio') {
     [Console]::Error.WriteLine(('"{0}" "{1}" --stdio' -f $venvPython, $serverScript))
     exit 1
 }
-$env:FOXMCP_EXT_SCRIPTS = Join-Path $PSScriptRoot "predefined-scripts"
 [Console]::Error.WriteLine("Starting FoxMCP HTTP server with the supplied options...")
-[Console]::Error.WriteLine("Predefined scripts directory: " + $env:FOXMCP_EXT_SCRIPTS)
 & $venvPython $serverScript @args
 exit $LASTEXITCODE
 '@
