@@ -27,18 +27,21 @@ sys.stdout.write("""(() => {
     || (globalThis.foxmcpConsole = { armed: false, entries: [] });
   const started = !state.armed;
   if (started) {
-    state.armed = true;
     const format = value => {
-      if (value === undefined) return 'undefined';
-      if (value === null || typeof value !== 'object') return String(value);
       try {
+        if (value === undefined) return 'undefined';
+        if (value === null || typeof value !== 'object') return String(value);
         // Firefox's stack has no message line, so keep the message with it.
         if (value instanceof window.wrappedJSObject.Error) {
           return value.stack ? String(value) + '\\n' + value.stack : String(value);
         }
         return JSON.stringify(value);
       } catch (error) {
-        return Object.prototype.toString.call(value);
+        try {
+          return Object.prototype.toString.call(value);
+        } catch {
+          return '[unformattable]';
+        }
       }
     };
     const add = (entryLevel, message) => {
@@ -47,12 +50,16 @@ sys.stdout.write("""(() => {
     };
     const page = window.wrappedJSObject;
     for (const name of ['log', 'info', 'warn', 'error', 'debug']) {
-      const original = page.console[name];
-      if (typeof original !== 'function') continue;
       // A page that froze or replaced console methods must not stop the others from being wrapped.
       try {
+        const original = page.console[name];
+        if (typeof original !== 'function') continue;
         page.console[name] = exportFunction(function (...values) {
-          add(name, values.map(format).join(' '));
+          try {
+            add(name, values.map(format).join(' '));
+          } catch {
+            // Capture failures must not interfere with the page's console.
+          }
           // Spread, not apply(this, values): the array belongs to this script's side, and the
           // page's console cannot read it ("Permission denied to access property length"),
           // which would make every logged call throw in the page.
@@ -66,6 +73,7 @@ sys.stdout.write("""(() => {
       `${event.message} (${event.filename}:${event.lineno}:${event.colno})`));
     window.addEventListener('unhandledrejection', event => add('uncaught',
       'Unhandled promise rejection: ' + format(event.reason)));
+    state.armed = true;
   }
   let entries = state.entries.filter(entry =>
     (!level || entry.level === level || (level === 'error' && entry.level === 'uncaught'))
