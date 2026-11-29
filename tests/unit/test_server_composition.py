@@ -16,6 +16,22 @@ def forbidden(*args, **kwargs):
     raise AssertionError("This startup role must not construct this component")
 
 
+def test_installed_script_directory_takes_precedence(tmp_path, monkeypatch):
+    server_dir = tmp_path / "server"
+    server_dir.mkdir()
+    installed = tmp_path / "predefined-scripts"
+    installed.mkdir()
+    (tmp_path / "predefined-ex").mkdir()
+    environment = {}
+    monkeypatch.setattr(server, "__file__", str(server_dir / "server.py"))
+    monkeypatch.setattr(server, "os", SimpleNamespace(environ=environment))
+    monkeypatch.setattr(server, "main", AsyncMock())
+
+    server.run()
+
+    assert environment["FOXMCP_EXT_SCRIPTS"] == str(installed.resolve())
+
+
 @pytest.mark.asyncio
 async def test_worker_never_constructs_mcp_tools(monkeypatch):
     monkeypatch.setattr(FoxMCPTools, "__init__", forbidden)

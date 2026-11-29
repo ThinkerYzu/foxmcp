@@ -18,11 +18,12 @@ Predefined scripts are external scripts that generate JavaScript code dynamicall
 ### 1. Setup Script Directory
 
 When `FOXMCP_EXT_SCRIPTS` is unset, FoxMCP finds shipped examples relative to
-the server installation. It uses `predefined-ex/` in a source checkout,
-`predefined-scripts/` after a GitHub install, or the Python package's
-`examples/`. These defaults work from any working directory. Set the variable
-to your own directory to replace the shipped examples, or set it to an empty
-string to disable scripts. Bash must be available to run the shell examples.
+the server installation. Direct launches look for `predefined-scripts/` first
+and fall back to the source checkout's `predefined-ex/`. The Python package
+uses its bundled `examples/`. These defaults work from any working directory.
+Set the variable to your own directory to replace the shipped examples, or set
+it to an empty string to disable scripts. Bash must be available to run the
+shell examples.
 
 On every platform, `.py` scripts (case-insensitive) run with the same Python
 interpreter and environment as the FoxMCP server. They must be readable regular

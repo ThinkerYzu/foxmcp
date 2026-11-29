@@ -236,8 +236,8 @@ def run() -> None:
             candidates = (server_dir / "examples",)
             if server_dir.name == "server":
                 candidates = (
-                    server_dir.parent / "predefined-ex",
                     server_dir.parent / "predefined-scripts",
+                    server_dir.parent / "predefined-ex",
                 )
             for directory in candidates:
                 if directory.is_dir():
