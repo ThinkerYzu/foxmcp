@@ -909,16 +909,22 @@ then sends one notice and ends:
 `callbackUrl` is required: an `http://` or `https://` address on this machine (`127.0.0.1`,
 `localhost` or `[::1]`) without credentials. `timeoutMs` is an integer from 1 to 3600000.
 `downloadId` (a non-negative integer naming an existing download that is not a private-browsing
-one) and `urlContains` (a string of 1 to 2048 characters, tested against the download's URL and its
-final URL) are optional. A value that does not fit is an `INVALID_PARAMETER` error, and so is a
-`downloadId` that names no download. `downloadId` set to a download that has ended already sends
+one) and `urlContains` (a string of 1 to 2048 characters) are optional and mutually exclusive.
+`urlContains` matches the URL Firefox exposes as `DownloadItem.url`. A link-initiated download can
+report the redirect destination. An extension-initiated download through
+`browser.downloads.download()` reports the original URL supplied to that call. Firefox exposes
+only one URL field for this match. See the
+[Firefox redirect behavior report](https://bugzilla.mozilla.org/show_bug.cgi?id=1624757#c8).
+
+Invalid values and unknown download IDs return `INVALID_PARAMETER`.
+`downloadId` set to a download that has ended already sends
 its notice right after the answer. `state` is `complete`, `interrupted` or `timeout`; when the
 state is `timeout` the download fields are those of the download being followed if one had
 started, and `null` otherwise. The notice is a `POST` with `Content-Type: application/json` and no
 cookies; redirects are not followed and the receiver has 10 seconds to answer. A notice that cannot
 be delivered is lost. A watch is dropped, without a notice, when the connection to the server ends.
-`downloadId` and `urlContains` cannot be given together. Any port on this machine is accepted, so
-the notice, which holds a file path and a URL, goes to whatever service listens there.
+Any port on this machine is accepted, so the notice, which holds a file path and a URL,
+goes to whatever service listens there.
 
 #### Wait
 `content.wait` runs a script in the tab every `intervalMs` until it returns something other than

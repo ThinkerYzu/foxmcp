@@ -2404,7 +2404,7 @@ class FoxMCPTools:
                 download_id: (optional, an integer) Follow this existing download,
                     from content_list_downloads, instead of a new one
                 url_contains: (optional, a non-empty string) Only follow a new download
-                    whose URL contains this text. Not together with download_id
+                    whose Firefox-reported URL contains this text. Incompatible with download_id.
             """
             failure = "Failed to watch for a download: "
             problem = download_callback_error(callback_url)

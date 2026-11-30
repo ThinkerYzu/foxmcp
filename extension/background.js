@@ -1603,8 +1603,7 @@ function callbackTarget(value) {
 function downloadWatchMatches(watch, item) {
   if (item.incognito) return false;
   if (watch.urlContains === null) return true;
-  return [item.url, item.finalUrl].some(
-    address => typeof address === 'string' && address.includes(watch.urlContains));
+  return typeof item.url === 'string' && item.url.includes(watch.urlContains);
 }
 
 // One POST of the outcome. No cookies, no redirects and a time limit, so a receiver that moves
@@ -1743,11 +1742,15 @@ async function handleContentAction(id, action, data) {
           sendError(id, 'INVALID_PARAMETER', 'limit must be an integer from 1 to 100');
           break;
         }
-        // Private-browsing downloads are left out, as Firefox itself does not keep them.
-        const items = (await browser.downloads.search({
-          orderBy: ['-startTime'], limit: data.limit + 20
-        })).filter(item => !item.incognito).slice(0, data.limit);
-        sendResponse(id, action, { downloads: items.map(describeDownload) });
+        const orderBy = ['-startTime'];
+        const searchLimit = data.limit + 20;
+        const recent = await browser.downloads.search({ orderBy, limit: searchLimit });
+        let visible = recent.filter(item => !item.incognito);
+        // A full search window can hide older public downloads behind private ones.
+        if (visible.length < data.limit && recent.length === searchLimit) {
+          visible = (await browser.downloads.search({ orderBy })).filter(item => !item.incognito);
+        }
+        sendResponse(id, action, { downloads: visible.slice(0, data.limit).map(describeDownload) });
         break;
       }
 
@@ -1783,7 +1786,13 @@ async function handleContentAction(id, action, data) {
           break;
         }
         if (watchedId !== null) {
+          const socket = requestSockets.get(id);
           const [known] = await browser.downloads.search({ id: watchedId });
+          // Disconnect cleanup can run while Firefox looks up the download.
+          if (!isConnected || websocket !== socket || requestSockets.get(id) !== socket
+              || socket?.readyState !== WebSocket.OPEN) {
+            return;
+          }
           if (!known || known.incognito) {
             sendError(id, 'INVALID_PARAMETER', `No download with downloadId ${watchedId}`);
             break;
