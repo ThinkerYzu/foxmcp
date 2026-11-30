@@ -46,6 +46,7 @@ flowchart TB
 
     firefox1["Firefox profile 1 extension"]
     firefox2["Firefox profile 2 extension"]
+    downloadReceiver["Caller-run download notice receiver"]
 
     stdioClient <-->|"stdin / stdout"| frontend
     remote <-->|"/proxy WebSocket :8765"| hub
@@ -56,6 +57,8 @@ flowchart TB
     firefox2 <-->|"HTTP binary transfers (loopback)"| files
     firefox1 <-->|"HTTP binary transfers (loopback)"| directFiles
     firefox2 <-->|"HTTP binary transfers (loopback)"| directFiles
+    firefox1 -->|"HTTP JSON download notice (loopback)"| downloadReceiver
+    firefox2 -->|"HTTP JSON download notice (loopback)"| downloadReceiver
 ```
 
 Each Python component label names an actual class or attribute. The outer boxes
@@ -64,6 +67,12 @@ label process boundaries. Registry arrows represent calls through
 `profiles` dictionary itself does not execute requests. Each frontend owns its
 own `FileTransferServer`; only the frontend issuing a tool call grants its
 transfer URL. Binary HTTP data bypasses the browser owner's proxy.
+
+A caller can run a loopback HTTP receiver and register a watch through its
+normal MCP transport. The selected Firefox profile extension owns the watch
+and sends a single JSON outcome directly to the receiver. The caller owns the
+receiver. Firefox clears registered watches when its server socket disconnects.
+See [download notices](api-reference.md#download-notices).
 
 | Diagram symbol | Source definition | Reference in code |
 |---|---|---|
@@ -75,6 +84,7 @@ transfer URL. Binary HTTP data bypasses the browser owner's proxy.
 | `BrowserServer.profiles` | [browser_server.py](../server/browser_server.py) | Maps profile IDs to `BrowserProfile` instances |
 | `BrowserProfile` | [browser_profile.py](../server/browser_profile.py) | One socket and its pending replies |
 | `FileTransferServer` | [file_transfer.py](../server/file_transfer.py) | `MCPFrontend.file_transfers`; `grant` for downloads, `reserve_upload` for staged uploads |
+| Download notice receiver | Caller-owned HTTP endpoint | [background.js](../extension/background.js) owns `downloadWatches` and sends notices through `sendDownloadNotice` |
 
 
 The browser owner's `/discovery` HTTP route shares port 8765 with `/proxy` and
@@ -204,7 +214,7 @@ routing keys. See the [handshake](protocol.md#profile-connections-protocol-id-3)
 
 #### MCP Tools (`mcp_tools.py`)
 
-FastMCP exposes 47 tools by default. `profiles_list` and
+FastMCP exposes 49 tools by default. `profiles_list` and
 `debug_websocket_status` are untargeted; every browser tool requires a positive
 integer `profile_id`. `_send(profile_id, request)` adds routing metadata before forwarding
 to the registry. Native tab/window/group/container/monitor IDs are meaningful
@@ -465,7 +475,7 @@ process. See [scripts.md](scripts.md).
 Neither port authenticates local processes, which is deliberate — a process running as the user already has the browser profile and the script directory, so a shared secret between two components under that user's control would guard nothing.
 
 ### 2. Extension Security
-- **Broad Permissions**: The extension requests `contextualIdentities`, `cookies`, `tabs`, `tabGroups`, `menus`, `clipboardWrite`, `history`, `bookmarks`, `activeTab`, `storage`, `webRequest`, `webRequestBlocking`, and `<all_urls>`. The window API needs no permission. `contextualIdentities` and `cookies` serve container management and cookie-store selection for tabs. `clipboardWrite` is there for the tab context menu's copy item, which writes a tab ID to the clipboard; nothing reads the clipboard. `webRequestBlocking` is there for `filterResponseData`, which is the only way to read a response body and which Firefox grants only to an extension holding that permission; no listener blocks, cancels or rewrites a request. The set is deliberately wide — the extension exists to expose browser state — and it is the reason the server must stay on localhost. Treat an installed FoxMCP as granting its MCP client the same reach over the browser that you have.
+- **Broad Permissions**: The extension requests `contextualIdentities`, `cookies`, `tabs`, `tabGroups`, `menus`, `clipboardWrite`, `history`, `bookmarks`, `downloads`, `activeTab`, `storage`, `webRequest`, `webRequestBlocking`, and `<all_urls>`. The window API needs no permission. `downloads` serves `content_list_downloads` and `content_watch_download`, which only read the download list; the watch also reports to a receiver on this machine that the caller names. `contextualIdentities` and `cookies` serve container management and cookie-store selection for tabs. `clipboardWrite` is there for the tab context menu's copy item, which writes a tab ID to the clipboard; nothing reads the clipboard. `webRequestBlocking` is there for `filterResponseData`, which is the only way to read a response body and which Firefox grants only to an extension holding that permission; no listener blocks, cancels or rewrites a request. The set is deliberately wide — the extension exists to expose browser state — and it is the reason the server must stay on localhost. Treat an installed FoxMCP as granting its MCP client the same reach over the browser that you have.
 - **Sandboxing**: Content scripts run in the standard isolated content-script context
 
 ### 3. Script Security

@@ -69,7 +69,7 @@ async def test_clean_install_http_and_stdio(tmp_path):
                         tools = {tool.name: tool for tool in await client.list_tools()}
                         assert tools, "No tools advertised"
                         if os.environ.get("FOXMCP_RELEASE_CHECKS", "1") != "0":
-                            assert len(tools) == 46
+                            assert len(tools) == 49
                         assert "profiles_list" in tools
                         assert "read-console.py" in tools["content_execute_predefined"].description
                     break
@@ -89,7 +89,7 @@ async def test_clean_install_http_and_stdio(tmp_path):
         tools = {tool.name: tool for tool in await client.list_tools()}
         assert tools, "No tools advertised"
         if os.environ.get("FOXMCP_RELEASE_CHECKS", "1") != "0":
-            assert len(tools) == 46, tools
+            assert len(tools) == 49, tools
         assert "read-console.py" in tools["content_execute_predefined"].description
         result = await client.call_tool("tabs_list", {"profile_id": 1})
         assert "profile is not connected" in result.content[0].text

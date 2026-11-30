@@ -4,7 +4,7 @@ Complete reference for all MCP tools and browser functions available through Fox
 
 ## Available MCP Tools
 
-All 46 tools are offered by default. Each section below corresponds to a *group*
+All 49 tools are offered by default. Each section below corresponds to a *group*
 that `--disable-tools` can leave unregistered, which is how you shrink what an MCP
 client carries in its context. The group name is the tool-name prefix, not the
 heading: Tab Management is `tabs`, Web Request Monitoring is `requests`, Debugging
@@ -217,6 +217,9 @@ for the complete input-assignment example and transfer details.
   `document.documentElement.outerHTML`, truncated to 2,000 characters plus an ellipsis
   when longer. Neither content reader includes iframe documents.
 - `content_execute_script(profile_id, tab_id, code)` - Execute JavaScript directly
+- `content_execute_predefined(profile_id, tab_id, script_name, script_args="")` - Execute predefined external scripts
+- `content_list_downloads(profile_id, limit=10)` - List recent downloads, newest first, with the absolute saved path, URL, state and size. `limit` is an integer from 1 to 100. Private-browsing downloads are left out. `bytes` is the file size, or the bytes received so far when the size is unknown
+- `content_watch_download(profile_id, callback_url, timeout=60, download_id=None, url_contains=None)` - Watch for a download, e.g. after an export button, and have Firefox POST how it ended to a receiver you run, so you can do other work meanwhile. It returns a watch ID at once, and the watch is registered before it does, so a download started afterwards cannot be missed. `callback_url` is an `http://` or `https://` address on this machine (`127.0.0.1`, `localhost` or `[::1]`). `timeout` is a number above 0 and at most 3600. `download_id` follows an existing download from `content_list_downloads`; `url_contains` only follows a new download whose URL contains the text; not together. See [download notices](#download-notices)
 - `content_execute_predefined(profile_id, tab_id, script_name, script_args="")` - Execute predefined external scripts. `.py` files use the server's Python interpreter on every platform and need read permission, without requiring a shebang or executable bit. See [script authoring](scripts.md#multi-language-support).
 - `content_wait(profile_id, tab_id, script, timeout=10.0, interval=0.2)` - Run `script` in the tab every `interval` seconds until it returns something other than `null` or `undefined`, and return that value (`false` and `0` are values). Use it to wait for an element, text, a URL, an animation, a video or an event; for example `document.querySelector('#done') ? true : null`. `script` is a nonempty string whose last value is the result, and a promise is awaited. `timeout` is a number of seconds above 0 and at most 120, counted after the first run, and `interval` is from 0.1 to 5. A script that throws ends the wait with its error (`SCRIPT_ERROR`); a tab that is loading or navigating is tried again; the wait fails with `WAIT_TIMEOUT` when time runs out. The script runs repeatedly, so it must not change the page. It is subject to the same per-tab approval as `content_execute_script`, asked once
 
@@ -227,6 +230,28 @@ change and script request can proceed. It stops awaiting the returned promise;
 it does not terminate synchronous JavaScript or undo side effects. Firefox timer
 scheduling can delay timeout delivery. See the
 [protocol details](protocol.md#wait).
+
+#### Download notices
+`content_watch_download` returns at once with a watch ID, and Firefox sends the outcome later,
+as one `POST` with `Content-Type: application/json` to `callback_url`. Run the receiver first,
+as a background task that tells you what it gets, then call the tool, then start the download:
+
+```json
+{"watchId": "watch-...", "state": "complete", "downloadId": 7,
+ "path": "C:\\Users\\you\\Downloads\\export.csv", "bytes": 120,
+ "url": "https://example.org/export.csv", "error": null}
+```
+
+`state` is `complete`, `interrupted` (with the reason in `error`) or `timeout`. After a
+timeout the download fields describe the download that was still going, or are `null` when none
+started. By default a watch follows the first download that starts after it was registered; with
+`url_contains` it skips downloads whose URL does not contain the text, and with `download_id` it
+follows that existing download (and reports at once when it has ended already). Firefox may ask
+the person to confirm a download first, and the watch includes that time. The `POST` carries no
+cookies, redirects are not followed and a receiver has 10 seconds to answer. A notice that
+cannot be delivered is lost, and a watch is dropped when the connection to the server ends. Any
+port on this machine is accepted, so the notice, which holds a file path and a URL, goes to
+whatever service listens there.
 
 ### Web Request Monitoring
 - `requests_start_monitoring(profile_id, url_patterns, options=None, tab_id=None)` - Start monitoring web requests
