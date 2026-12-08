@@ -583,7 +583,7 @@ class FoxMCPTools:
     def _setup_profile_tools(self):
         """Profile discovery is independent of the other optional tool groups."""
         @self._tool()
-        async def profiles_list(populate: bool = True) -> dict:
+        async def profiles_list(populate: bool = False) -> dict:
             """Discover connected Firefox profiles, their real names and windows.
 
             Use this first to choose a profile_id for browser commands, and again
@@ -596,7 +596,10 @@ class FoxMCPTools:
             or be unavailable; per-profile window errors are reported separately.
 
             Args:
-                populate: Include each window's tabs with titles and URLs.
+                populate: Include each window's tabs with titles and URLs. Defaults
+                    to False: on large profiles the populated response is expensive
+                    and can exceed the transport frame limit. Set True only when the
+                    caller needs tab titles/URLs for discovery.
             """
             return await self.browser.list_profiles(populate=populate)
 
