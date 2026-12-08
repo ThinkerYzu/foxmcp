@@ -509,6 +509,11 @@ class BrowserServer:
                 # reaches handle_extension_connection - which validates and registers
                 # a separate BrowserProfile for each accepted connection.
                 origins=[EXTENSION_ORIGIN_PATTERN, None],
+                # A populated windows/tabs response for a large profile can exceed
+                # websockets' 1 MiB default (measured ~38 MiB at ~2000 tabs); the
+                # socket then closes and every agent loses the browser until the
+                # extension reconnects. Keep a bounded but practical frame size.
+                max_size=64 * 1024 * 1024,
                 process_request=self.proxy_hub.process_request,
                 process_response=self.log_rejected_handshake
             )
