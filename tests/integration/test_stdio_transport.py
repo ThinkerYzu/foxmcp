@@ -50,14 +50,15 @@ class StdioClient:
         self.stderr_text = ''
         self._next_id = 0
 
-    async def start(self):
+    async def start(self, *, cwd=REPO_ROOT, env=None):
         self.process = await asyncio.create_subprocess_exec(
             sys.executable, SERVER_SCRIPT, '--stdio', '--port', str(self.websocket_port),
             *self.extra_args,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            cwd=REPO_ROOT,
+            cwd=cwd,
+            env=env,
         )
         return self
 
@@ -159,6 +160,36 @@ class TestServingOverStdio:
 
         assert 'tabs_list' in names
         assert len(names) > 30, f"Only {len(names)} tools offered: {sorted(names)}"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize('setting, expected', [
+        (None, 'read-console.py'),
+        ('custom', 'custom.py'),
+        ('', 'FOXMCP_EXT_SCRIPTS is not set'),
+    ])
+    async def test_script_directory_on_direct_launch(
+        self, websocket_port, tmp_path, setting, expected
+    ):
+        env = os.environ.copy()
+        env.pop('FOXMCP_EXT_SCRIPTS', None)
+        custom = tmp_path / 'custom'
+        custom.mkdir()
+        (custom / 'custom.py').write_text('# foxmcp-description: Test generator\n')
+        if setting is not None:
+            env['FOXMCP_EXT_SCRIPTS'] = str(custom) if setting else ''
+
+        client = await StdioClient(websocket_port).start(cwd=tmp_path, env=env)
+        try:
+            await client.initialize()
+            tools = (await client.request('tools/list'))['tools']
+            description = next(
+                tool['description'] for tool in tools if tool['name'] == 'content_execute_predefined'
+            )
+            assert expected in description
+            if setting is not None:
+                assert 'read-console.py' not in description
+        finally:
+            await client.close()
 
     @pytest.mark.asyncio
     async def test_a_tool_call_reaches_the_extension(self, stdio_client, websocket_port):

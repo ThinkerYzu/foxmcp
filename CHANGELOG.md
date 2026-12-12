@@ -33,6 +33,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep the Firefox connection open when large tab inventories exceed 1 MiB.
+  Incoming Firefox WebSocket messages are limited to 64 MiB, and incoming
+  local proxy requests retain their existing limit.
+- Direct server launches discover shipped predefined scripts from the
+  installation directory. Explicit script-directory settings still take
+  precedence, and an empty setting disables scripts.
 - Return capture errors for screenshot upload deadlines on Python 3.10 as well
   as newer runtimes, preserving destination files and transfer cleanup.
 - Select redirected request chains by their initial URL, method and resource

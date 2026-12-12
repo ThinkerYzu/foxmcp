@@ -304,7 +304,7 @@ never fall back to another connected profile.
 
 Every tool's description sits in an MCP client's context for the whole session,
 whether or not the tool is ever called. With no predefined scripts listed, the
-full set of 46 tools costs roughly 10,338 tokens. `--disable-tools` leaves a group unregistered, so a client never
+full set of 49 tools costs roughly 11,034 tokens. `--disable-tools` leaves a group unregistered, so a client never
 sees it:
 
 ```bash
@@ -325,7 +325,7 @@ token, so treat them as proportions rather than exact counts:
 | `windows` | list, get, get_current, create, close, focus, update | 1,413 |
 | `requests` | start_monitoring, stop_monitoring, list_captured, get_content | 1,296 |
 | `navigation` | back, forward, reload, go_to_url | 668 |
-| `content` | get_text, get_html, execute_script, execute_predefined, load_file, wait | 1,203 plus listed scripts |
+| `content` | get_text, get_html, execute_script, execute_predefined, load_file, wait, list_downloads, watch_download | 1,899 plus listed scripts |
 | `history` | query, get_recent, delete_item | 506 |
 | `debug` | websocket_status | 113 |
 
@@ -545,15 +545,10 @@ export FOXMCP_EXT_SCRIPTS="/path/to/your/scripts"
 
 ### Optional Configuration
 
-The server reads three environment variables. `FOXMCP_EXT_SCRIPTS` points at the
-directory holding predefined scripts. The installed `foxmcp` console command
-defaults to bundled examples when this variable is absent. An explicit value
-replaces that default; an empty value disables scripts. Direct source/archive
-startup still requires an explicit directory:
-
-```bash
-export FOXMCP_EXT_SCRIPTS=/path/to/predefined/
-```
+With `FOXMCP_EXT_SCRIPTS` unset, the server finds
+[shipped examples](scripts.md#1-setup-script-directory) relative to its
+installation. Set an explicit directory to replace the examples, or set an
+empty value to disable scripts. The same defaults apply to HTTP and stdio.
 
 `FOXMCP_DISABLE_TOOLS` names tool groups to leave unregistered, and
 `FOXMCP_ENABLE_TOOLS` names individual tools to register anyway — see

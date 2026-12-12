@@ -17,11 +17,13 @@ Predefined scripts are external scripts that generate JavaScript code dynamicall
 
 ### 1. Setup Script Directory
 
-The installed `foxmcp` command uses its bundled examples when
-`FOXMCP_EXT_SCRIPTS` is absent. Set it to your own directory to replace that
-collection; set it to an empty string to disable scripts. Source startup still
-requires this variable, and the GitHub installer sets it in its startup script.
-Bash must be available to run the shell examples.
+When `FOXMCP_EXT_SCRIPTS` is unset, FoxMCP finds shipped examples relative to
+the server installation. Direct launches look for `predefined-scripts/` first
+and fall back to the source checkout's `predefined-ex/`. The Python package
+uses its bundled `examples/`. These defaults work from any working directory.
+Set the variable to your own directory to replace the shipped examples, or set
+it to an empty string to disable scripts. Bash must be available to run the
+shell examples.
 
 On every platform, `.py` scripts (case-insensitive) run with the same Python
 interpreter and environment as the FoxMCP server. They must be readable regular
@@ -375,6 +377,24 @@ Create a collection of useful scripts:
 #   dom-summarize.sh onscreen withpos   # With position info (x,y,width,height)
 ```
 See `predefined-ex/dom-summarize.sh` for full implementation.
+
+**`read-console.py`** - Read what the page logged to its console:
+```python
+# foxmcp-description: Read what the page logged to its console and its uncaught errors; ...
+# foxmcp-args: [--level log|info|warn|error|debug|uncaught] [--pattern TEXT] [--limit 1-500] [--clear]
+```
+Recording starts with the first call on a page, because wrapping `console` on every page from the
+start would change stack locations and cost time on pages nobody is debugging, and it ends when
+the tab navigates. So call it once before the action to debug, and again afterwards:
+```json
+{"name": "content_execute_predefined", "arguments": {"profile_id": 1, "tab_id": 123,
+ "script_name": "read-console.py", "script_args": "[\"--level\", \"error\", \"--clear\"]"}}
+```
+It answers `{"started": true, "entries": []}` on that first call and then the entries
+(`log`, `info`, `warn`, `error`, `debug`, plus `uncaught` errors and unhandled promise rejections,
+which `--level error` includes). At most 500 entries are kept, each cut to 2,000 characters.
+The entries live in the tab's script scope as `globalThis.foxmcpConsole`. See
+`predefined-ex/read-console.py`.
 
 **`extract_links.sh`** - Extract all links from page:
 ```bash
