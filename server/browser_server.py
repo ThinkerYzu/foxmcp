@@ -3,6 +3,7 @@
 import asyncio
 from collections import Counter
 from datetime import datetime
+from http import HTTPStatus
 import json
 import logging
 import os
@@ -29,6 +30,7 @@ class BrowserServer:
     """Own Firefox connections independently of any MCP transport."""
 
     MONITOR_REAP_INTERVAL = 5.0
+    EXTENSION_MESSAGE_LIMIT = 64 * 1024 * 1024
 
     def __init__(self, host="localhost", port=8765):
         self.host = host
@@ -45,18 +47,18 @@ class BrowserServer:
         # never "all clients departed". BrowserProfile knows no FastMCP internals.
         self.live_mcp_session_ids = lambda: None
 
-    def log_rejected_handshake(self, connection, request, response):
-        """Log handshakes the library refused, and let the refusal stand
-
-        Registered as the `process_response` hook so that origin rejections are
-        visible. The library rejects them with a 403 but logs only at debug
-        level, which would make a legitimate extension that stopped connecting
-        indistinguishable from a server that was never reached at all.
-
-        Always returns None, meaning "use the response you already built" - this
-        hook observes, it never decides.
-        """
-        if response.status_code == 403:
+    def configure_browser_handshake(self, connection, request, response):
+        """Set the extension's receive limit and log refused handshakes."""
+        if response.status_code == HTTPStatus.SWITCHING_PROTOCOLS and request.path == "/":
+            # The origin and route checks have passed. Large populated
+            # inventories arrive here, while /proxy keeps the library default.
+            protocol = connection.protocol
+            if hasattr(protocol, "max_message_size"):
+                protocol.max_message_size = self.EXTENSION_MESSAGE_LIMIT
+            else:
+                # Older supported websockets versions use max_size.
+                protocol.max_size = self.EXTENSION_MESSAGE_LIMIT
+        elif response.status_code == HTTPStatus.FORBIDDEN:
             origin = request.headers.get_all('Origin')
             logger.warning(
                 f"Rejected request to {request.path} from Origin {origin!r}"
@@ -510,7 +512,7 @@ class BrowserServer:
                 # a separate BrowserProfile for each accepted connection.
                 origins=[EXTENSION_ORIGIN_PATTERN, None],
                 process_request=self.proxy_hub.process_request,
-                process_response=self.log_rejected_handshake
+                process_response=self.configure_browser_handshake
             )
         except OSError as e:
             # The extension reaches one fixed port, so only one server can hold

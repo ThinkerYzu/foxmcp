@@ -549,12 +549,13 @@ Tested in `tests/integration/test_connection_origin.py`. Test clients standing i
 
 - Commands are not queued, replayed or redirected after a target disconnects.
 - Results are not cached; every browser call makes a fresh round trip.
-- The browser owner's listener uses the WebSocket library's default incoming
-  message-size limit. `RemoteBrowser` connects with `max_size=None` for incoming
-  proxy replies; this does not remove the owner's incoming limits. Screenshot
-  tools use direct binary HTTP uploads and are not subject to that payload
-  limit. Screenshot requests without upload grants are refused. Transfers
-  require Firefox and the originating frontend on the same host.
+- The browser owner accepts incoming WebSocket messages up to 64 MiB on the
+  Firefox extension route (`/`) so large tab inventories can reach the owner.
+  On `/proxy`, incoming requests retain the library default of 1 MiB.
+  `RemoteBrowser` accepts forwarded replies with `max_size=None`. Screenshot
+  bytes travel through direct HTTP uploads. Screenshot requests without upload
+  grants are refused. Transfers require Firefox and the originating frontend
+  on the same host.
 
 ## Extension Points
 

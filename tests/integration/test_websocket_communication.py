@@ -59,7 +59,7 @@ class TestWebSocketCommunication:
                 reuse_address=os.name != 'nt',
                 origins=[EXTENSION_ORIGIN_PATTERN, None],
                 process_request=server.proxy_hub.process_request,
-                process_response=server.log_rejected_handshake
+                process_response=server.configure_browser_handshake
             )
 
             # The origin allowlist is the whole defense against a web page
