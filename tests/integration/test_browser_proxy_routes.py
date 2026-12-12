@@ -81,6 +81,63 @@ async def test_all_routes_work_through_a_local_tcp_forwarder(shared):
 
 
 @pytest.mark.asyncio
+async def test_large_populated_inventory_keeps_the_extension_connected(shared):
+    start, port = shared
+    client = await start()
+    await client.initialize()
+    address = f"ws://127.0.0.1:{port}"
+    tabs = [
+        {"id": index, "url": f"https://example.org/{index}", "title": "Tab " + "a" * 620}
+        for index in range(2_000)
+    ]
+
+    async with connect_as_extension(address, proxy=None) as extension:
+        await exchange_extension_versions(extension)
+        async with websockets.connect(f"{address}/proxy", proxy=None, max_size=None) as proxy:
+            assert json.loads(await proxy.recv())["type"] == "hello"
+
+            for request_id, expected_tabs in (("large", tabs), ("follow-up", tabs[:1])):
+                await proxy.send(json.dumps({
+                    "id": request_id, "type": "request", "action": "proxy.profiles",
+                    "data": {"populate": True},
+                }))
+                request = json.loads(await asyncio.wait_for(extension.recv(), 5))
+                assert request["action"] == "windows.list"
+                assert request["data"]["populate"] is True
+                response = json.dumps({
+                    "id": request["id"], "type": "response", "action": "windows.list",
+                    "data": {"windows": [{"id": 1, "tabs": expected_tabs}]},
+                })
+                if request_id == "large":
+                    assert len(response.encode("utf-8")) > 1024 * 1024
+                await extension.send(response)
+                reply = json.loads(await asyncio.wait_for(proxy.recv(), 10))
+                assert reply["id"] == request_id
+                profile, = reply["data"]["profiles"]
+                assert profile["profile_id"] == extension.profile_id
+                assert profile["windows"][0]["tabs"] == expected_tabs
+
+            assert extension.close_code is None
+
+
+@pytest.mark.asyncio
+async def test_proxy_retains_the_one_mib_message_limit(shared):
+    start, port = shared
+    client = await start()
+    await client.initialize()
+    async with websockets.connect(f"ws://127.0.0.1:{port}/proxy", proxy=None) as proxy:
+        assert json.loads(await proxy.recv())["type"] == "hello"
+        await proxy.send(json.dumps({
+            "id": "status", "type": "request", "action": "proxy.status",
+            "data": {"padding": "a" * (1024 * 1024)},
+        }))
+        with pytest.raises(websockets.ConnectionClosedError) as closed:
+            await asyncio.wait_for(proxy.recv(), 5)
+
+        assert closed.value.rcvd.code == 1009
+
+
+@pytest.mark.asyncio
 async def test_colliding_ids_are_remapped_and_replies_can_arrive_out_of_order(shared):
     start, port = shared
     client = await start()
