@@ -964,6 +964,56 @@ function isBrowserId(value) {
   return Number.isInteger(value) && value >= 0;
 }
 
+// Screen recordings in progress, by recording ID. A recording sends small JPEG captures of one
+// tab to a receiver on this machine as it goes and keeps no frames, so nothing grows with its length.
+const recordings = new Map();
+const pendingRecordingSockets = new Set();
+const RECORDING_SEND_TIMEOUT_MS = 10000;
+
+function stopRecordingTimer(recording) {
+  if (recording && recording.timer) {
+    clearInterval(recording.timer);
+    recording.timer = null;
+  }
+}
+
+function closeRecording(recording) {
+  if (!recording) return;
+  // Capture the end time once, including when the client has not requested the summary yet.
+  recording.ended ??= performance.now();
+  recording.closed = true;
+  stopRecordingTimer(recording);
+  if (recording.socket) {
+    try {
+      recording.socket.close();
+    } catch (error) {
+      // Already closed.
+    }
+    recording.socket = null;
+  }
+}
+
+// Where frames may be sent: a web server or a websocket on this machine. The extension can
+// reach any site, so it does not send the captures of a tab anywhere else.
+function recordingTarget(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch (error) {
+    throw new Error('url must be a valid URL');
+  }
+  if (!['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol)) {
+    throw new Error('url must start with http://, https://, ws:// or wss://');
+  }
+  if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) {
+    throw new Error('url must point to this machine: 127.0.0.1, localhost or [::1]');
+  }
+  if (url.username || url.password) {
+    throw new Error('url must not carry credentials');
+  }
+  return url;
+}
+
 // Optional crop (rect) and scale for a screenshot, so a request can ask for a small part of the
 // page instead of all of it. The rect is in CSS pixels from the top-left of the document, not of
 // the visible area, so the scroll position does not change what it selects.
@@ -1011,6 +1061,156 @@ function screenshotUploadUrl(upload) {
     throw new Error('Invalid screenshot upload grant');
   }
   return url;
+}
+
+async function openRecordingSocket(recording) {
+  if (recording.url.href === websocket?.url) {
+    throw new Error('the recording receiver must be separate from the FoxMCP server socket');
+  }
+  const socket = new WebSocket(recording.url.href);
+  recording.socket = socket;
+  pendingRecordingSockets.add(socket);
+  let timer;
+  try {
+    await new Promise((resolve, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error('the receiver did not accept the connection in time'));
+      }, 5000);
+      const fail = () => reject(new Error('the receiver did not accept the connection'));
+      socket.onopen = resolve;
+      socket.onerror = fail;
+      socket.onclose = fail;
+    });
+  } finally {
+    clearTimeout(timer);
+    pendingRecordingSockets.delete(socket);
+    socket.onopen = socket.onerror = socket.onclose = null;
+  }
+}
+
+function dataUrlToBytes(dataUrl) {
+  const binary = atob(dataUrl.slice(dataUrl.indexOf(',') + 1));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+// One frame to the receiver. Over HTTP, a POST of the JPEG with the recording, the frame number
+// (from 0) and the time in headers. Over a websocket, a text message holding the same three
+// fields as JSON, then a binary message holding the JPEG.
+async function sendRecordingFrame(recording, bytes, frame, time) {
+  if (recording.socket) {
+    if (recording.socket.readyState !== WebSocket.OPEN) {
+      throw new Error('the receiver closed the connection');
+    }
+    recording.socket.send(JSON.stringify({ recording: recording.id, frame, time }));
+    recording.socket.send(bytes);
+    recording.lastSend = performance.now();
+    return;
+  }
+  // No redirects (a receiver on this machine must not pass the frames on to another host),
+  // no cookies, and a time limit, so a receiver that never answers cannot hang a recording.
+  const response = await fetch(recording.url.href, {
+    method: 'POST',
+    redirect: 'error',
+    credentials: 'omit',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(RECORDING_SEND_TIMEOUT_MS),
+    headers: {
+      'Content-Type': 'image/jpeg',
+      'X-FoxMCP-Recording': recording.id,
+      'X-FoxMCP-Frame': String(frame),
+      'X-FoxMCP-Time': time
+    },
+    body: bytes
+  });
+  if (!response.ok) {
+    throw new Error(`the receiver answered HTTP ${response.status}`);
+  }
+}
+
+async function captureRecordingFrame(recording) {
+  const dataUrl = await browser.tabs.captureTab(recording.tabId, recording.options);
+  // The recording may have ended while Firefox was capturing the frame.
+  if (recording.closed) return;
+  await sendRecordingFrame(
+    recording, dataUrlToBytes(dataUrl), recording.sent, new Date().toISOString());
+  if (!recording.closed) recording.sent++;
+}
+
+// One tick of the timer. A tick that finds the previous frame still on its way is skipped, so a
+// slow receiver costs frames, not memory.
+async function tickRecording(recording) {
+  if (recording.closed) return;
+  if (recording.busy) {
+    recording.skipped++;
+    return;
+  }
+  recording.busy = true;
+  try {
+    const socket = recording.socket;
+    if (socket && socket.readyState !== WebSocket.OPEN) {
+      throw new Error('the receiver closed the connection');
+    }
+    if (socket?.bufferedAmount > 0) {
+      if (performance.now() - recording.lastSend >= RECORDING_SEND_TIMEOUT_MS) {
+        throw new Error('the receiver did not drain the WebSocket send buffer in time');
+      }
+      recording.skipped++;
+      return;
+    }
+    await captureRecordingFrame(recording);
+  } catch (error) {
+    if (recording.closed) return;
+    recording.error = error.message;
+    // The recording is over: free its socket now, not when someone calls stop.
+    closeRecording(recording);
+  } finally {
+    recording.busy = false;
+  }
+  if (recording.sent >= recording.maxFrames) {
+    closeRecording(recording);
+  }
+}
+
+// A recording is dropped when its tab closes and when the connection to the server ends
+// (see clearAllMonitors).
+function clearAllRecordings() {
+  for (const recording of recordings.values()) {
+    closeRecording(recording);
+  }
+  recordings.clear();
+}
+
+// The two listeners a recording needs are added by the first recording, not when this script
+// loads: nothing listens until someone records, and a script that is loaded where these APIs
+// are missing (a test with a minimal browser object) still loads.
+let recordingListenersAdded = false;
+
+function addRecordingListeners() {
+  if (recordingListenersAdded) return;
+  recordingListenersAdded = true;
+  browser.tabs.onRemoved.addListener(tabId => {
+    for (const [recordingId, recording] of recordings) {
+      if (recording.tabId !== tabId) continue;
+      closeRecording(recording);
+      recordings.delete(recordingId);
+    }
+  });
+
+  // Only strip cookies for the destination of a recording handshake in progress.
+  // The tab filter excludes page sockets; the control socket is handled separately.
+  browser.webRequest.onBeforeSendHeaders.addListener(
+    details => {
+      if (details.url === websocket?.url ||
+          !Array.from(pendingRecordingSockets).some(socket => socket.url === details.url)) return;
+      return {
+        requestHeaders: details.requestHeaders.filter(header => header.name.toLowerCase() !== 'cookie')
+      };
+    },
+    { urls: ['ws://*/*', 'wss://*/*'], types: ['websocket'], tabId: -1 },
+    ['blocking', 'requestHeaders']
+  );
 }
 
 async function transferScreenshot(dataUrl, upload, format) {
@@ -1385,6 +1585,99 @@ async function handleTabsAction(id, action, data) {
           sendError(id, 'CAPTURE_ERROR', `Failed to capture screenshot: ${captureError.message}`);
         }
         break;
+
+      // A screen recording sends small JPEG captures of one tab to a receiver on this machine,
+      // over HTTP or a websocket, until it is stopped or reaches maxFrames. The first frame is
+      // sent here, so a receiver that is not there, or that refuses it, is an error right away.
+      case 'tabs.record_start': {
+        const recordTabId = data.tabId;
+        if (!isBrowserId(recordTabId)) {
+          sendError(id, 'INVALID_PARAMETER', 'tabs.record_start needs a non-negative integer tabId');
+          break;
+        }
+        const { intervalMs, maxFrames, quality, scale } = data;
+        if (!Number.isInteger(intervalMs) || intervalMs < 100 || intervalMs > 5000) {
+          sendError(id, 'INVALID_PARAMETER', 'intervalMs must be an integer from 100 to 5000');
+          break;
+        }
+        if (!Number.isInteger(maxFrames) || maxFrames < 1 || maxFrames > 300) {
+          sendError(id, 'INVALID_PARAMETER', 'maxFrames must be an integer from 1 to 300');
+          break;
+        }
+        if (!Number.isInteger(quality) || quality < 1 || quality > 100) {
+          sendError(id, 'INVALID_PARAMETER', 'quality must be an integer from 1 to 100');
+          break;
+        }
+        if (!Number.isFinite(scale) || scale <= 0 || scale > 1) {
+          sendError(id, 'INVALID_PARAMETER', 'scale must be a finite number above 0 and at most 1');
+          break;
+        }
+        let target;
+        try {
+          target = recordingTarget(data.url);
+        } catch (targetError) {
+          sendError(id, 'INVALID_PARAMETER', targetError.message);
+          break;
+        }
+        addRecordingListeners();
+        // Each start gets its own ID, including concurrent starts on the same tab.
+        const recordingId = `rec-${crypto.randomUUID()}`;
+        const recording = {
+          id: recordingId, tabId: recordTabId, url: target, socket: null, sent: 0, skipped: 0,
+          busy: true, timer: null, error: null, maxFrames, intervalMs, started: performance.now(),
+          options: { format: 'jpeg', quality, scale }
+        };
+        recordings.set(recordingId, recording);
+        try {
+          if (target.protocol === 'ws:' || target.protocol === 'wss:') {
+            await openRecordingSocket(recording);
+          }
+          await captureRecordingFrame(recording);
+        } catch (startError) {
+          closeRecording(recording);
+          if (recordings.get(recordingId) === recording) recordings.delete(recordingId);
+          sendError(id, 'API_ERROR',
+            `Cannot record tab ${recordTabId} to ${target.href}: ${startError.message}`);
+          break;
+        }
+        // The tab closing, or the connection ending, may have dropped the recording while the
+        // first frame was on its way.
+        if (recordings.get(recordingId) !== recording || recording.closed) {
+          closeRecording(recording);
+          sendError(id, 'API_ERROR',
+            `The recording of tab ${recordTabId} was dropped before it started`);
+          break;
+        }
+        recording.busy = false;
+        if (recording.sent < maxFrames) {
+          recording.timer = setInterval(() => tickRecording(recording), intervalMs);
+        } else {
+          closeRecording(recording);
+        }
+        sendResponse(id, action, { recordingId, url: target.href, intervalMs, maxFrames });
+        break;
+      }
+
+      case 'tabs.record_stop': {
+        const recording = recordings.get(data.recordingId);
+        if (!recording) {
+          sendError(id, 'RECORDING_NOT_FOUND', `No recording ${data.recordingId}`);
+          break;
+        }
+        stopRecordingTimer(recording);
+        // A frame that hangs must not hold the request until the server gives up.
+        for (let waited = 0; recording.busy && waited < 10000; waited += 50) {
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        closeRecording(recording);
+        const summary = {
+          frames: recording.sent, skipped: recording.skipped,
+          durationMs: Math.round(recording.ended - recording.started), error: recording.error
+        };
+        recordings.delete(data.recordingId);
+        sendResponse(id, action, summary);
+        break;
+      }
 
       case 'tabs.captureTab': {
         // One given tab, wherever it is: in the background, or in a window that is not in front.
@@ -2384,6 +2677,7 @@ function setupWebRequestListeners() {
 // The captured data goes with the monitors for the same reason: the request ids
 // that reach it come from requests.list_captured.
 function clearAllMonitors(reason) {
+  clearAllRecordings();
   const monitorCount = activeMonitors.size;
 
   clearAllDownloadWatches();
