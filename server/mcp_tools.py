@@ -1660,10 +1660,10 @@ class FoxMCPTools:
             profile_id: int,
             tab_id: int,
             url: str,
-            interval_ms: int = 500,
-            max_frames: int = 60,
-            scale: float = 0.5,
-            quality: int = 50
+            interval_ms: Annotated[int, Field(strict=True, ge=100, le=5000)] = 500,
+            max_frames: Annotated[int, Field(strict=True, ge=1, le=300)] = 60,
+            scale: Annotated[float, Field(strict=True, gt=0, le=1)] = 0.5,
+            quality: Annotated[int, Field(strict=True, ge=1, le=100)] = 50
         ) -> str:
             """Start recording a tab by sending small screenshots, as they are taken, to a
             receiver on this machine that you run, until tabs_record_stop or max_frames

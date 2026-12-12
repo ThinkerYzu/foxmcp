@@ -860,14 +860,16 @@ the recording as an error), and a frame that is not answered within 10 seconds f
 websocket every frame is a text message `{"recording": "rec-123", "frame": 0, "time": "..."}`
 followed by a binary message with the JPEG, and the socket is closed after the last frame.
 A frame that is still on its way when the next one is due makes the extension skip that one, and so
-does a websocket that still has data waiting to be sent; both count in `skipped`. A failed send (a
-status other than 2xx, a refused redirect, a timeout, a closed websocket) ends the recording.
+does a websocket that still has data waiting to be sent. Both count in `skipped`. If the send queue
+is still full at a capture tick at least 10 seconds after the last send, the recording ends with
+an error. Other send errors, such as a non-2xx status, a redirect, a timeout or a closed websocket,
+also end the recording.
 The websocket handshake carries no cookies either. `tabs.record_start` answers `API_ERROR` if the
 tab closes, or the connection to the server ends, before the first frame has been delivered.
 
 `tabs.record_stop` answers `{"frames", "skipped", "durationMs", "error"}`: the frames delivered,
 the ticks skipped because the receiver was slow, how long the recording ran and why it ended early,
-or `null`. An unknown recording is `RECORDING_NOT_FOUND`. A recording that ends by itself (at
+or `null`. The duration ends when capture ends, even if the client requests the summary later. An unknown recording is `RECORDING_NOT_FOUND`. A recording that ends by itself (at
 `maxFrames`, or after an error) stays until `tabs.record_stop` reports it and removes it, its tab
 closes or the connection ends.
 

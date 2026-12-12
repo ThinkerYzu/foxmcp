@@ -1,6 +1,8 @@
 """Tests for recording a tab to a receiver on this machine"""
 
 import pytest
+from fastmcp import Client
+from fastmcp.exceptions import ToolError
 
 import test_imports  # Automatic path setup
 from server.mcp_tools import FoxMCPTools
@@ -35,6 +37,31 @@ def call(stub_server):
 
 
 URL = "http://127.0.0.1:8099/frames"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("setting, value", [
+    ("interval_ms", "500"), ("interval_ms", 99),
+    ("max_frames", "4"), ("max_frames", 301),
+    ("quality", True), ("quality", 101),
+    ("scale", True), ("scale", 0), ("scale", 1.5),
+])
+async def test_mcp_rejects_invalid_settings(stub_server, setting, value):
+    async with Client(FoxMCPTools(stub_server).mcp) as client:
+        with pytest.raises(ToolError, match=setting):
+            await client.call_tool("tabs_record_start", {
+                "profile_id": 1, "tab_id": 4, "url": URL, setting: value,
+            })
+    assert stub_server.sent_request is None
+
+
+@pytest.mark.asyncio
+async def test_mcp_accepts_integer_scale(stub_server):
+    async with Client(FoxMCPTools(stub_server).mcp) as client:
+        await client.call_tool("tabs_record_start", {
+            "profile_id": 1, "tab_id": 4, "url": URL, "scale": 1,
+        })
+    assert stub_server.sent_request["data"]["scale"] == 1
 
 
 class TestRecordStart:

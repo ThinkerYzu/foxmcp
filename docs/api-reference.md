@@ -85,7 +85,7 @@ does not rely on an extension-supplied name or a user-entered label.
 - `tabs_groups_update(profile_id, group_id, title=None, color=None, collapsed=None)` - Change a group's title, colour or collapsed state
 - `tabs_groups_query(profile_id, window_id=None, title=None, color=None, collapsed=None)` - List tab groups and their IDs
 - `tabs_record_start(profile_id, tab_id, url, interval_ms=500, max_frames=60, scale=0.5, quality=50)` - Record a tab by sending small JPEG screenshots to a receiver on this machine that you run. `url` is an `http://` or `https://` address that takes a POST of each frame, or a `ws://` or `wss://` address that gets a text message and then a binary message per frame (see [receiving frames](#receiving-recording-frames)); only `127.0.0.1`, `localhost` and `[::1]` are accepted. `interval_ms` is an integer from 100 to 5000, `max_frames` from 1 to 300 (it stops there), `scale` a number above 0 and at most 1, `quality` an integer from 1 to 100. The first frame is sent before the call returns, so a receiver that is not there is an error. Every start gets its own recording ID, so several recordings of one tab can run at once and a stop only affects the recording it names. A recording is dropped when the tab closes or the connection ends
-- `tabs_record_stop(profile_id, recording_id)` - Stop a recording and report how many frames reached the receiver, how many were skipped because it was slow, and why it ended early, if it did
+- `tabs_record_stop(profile_id, recording_id)` - Stop a recording and report how many frames reached the receiver, how many were skipped, how long the recording ran, and why it ended early, if it did
 
 #### Receiving recording frames
 The extension keeps no frames: each one goes to the receiver as soon as it is taken, so the receiver
@@ -96,7 +96,8 @@ receiver answers any 2xx status within 10 seconds, and anything else (a redirect
 status) ends the recording; no cookies are sent, on a websocket handshake either. Over a websocket, every frame is a text message
 `{"recording": "rec-12", "frame": 0, "time": "..."}` followed by a binary message with the JPEG, and
 the receiver closing the connection ends the recording. A frame is skipped, and counted by
-`tabs_record_stop`, while the previous one is still on its way. A recording that ends by itself
+`tabs_record_stop`, while the previous one is still on its way. A WebSocket send queue still full
+at a capture tick at least 10 seconds after the last send ends the recording with an error. A recording that ends by itself
 stays until `tabs_record_stop` reports and removes it. A minimal receiver that saves the frames to a
 folder:
 
